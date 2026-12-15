@@ -26,6 +26,16 @@ app.use(cors({
 
 // BODY PARSER
 app.use(express.json());
+// ROOT ROUTE
+app.get("/", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "Welcome to SLAspire Backend API",
+        application: "SLAspire",
+        version: "1.0.0",
+        status: "Operational"
+    });
+});
 
 // HEALTH CHECK
 app.get("/health", (req, res) => {
