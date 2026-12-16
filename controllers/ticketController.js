@@ -139,18 +139,14 @@ const getAllTickets = async (req, res) => {
         let filter = {};
 
         if (req.user.role === "REQUESTER") {
-
-            // Requesters see only their own tickets
+            // Requesters see only tickets they created
             filter.createdBy = req.user._id;
 
-        } else if (req.user.role === "AGENT") {
-
-            // Agents see only tickets assigned to them
-            filter.assignedTo = req.user._id;
-
-        } else if (req.user.role === "ADMIN") {
-
-            // Admins can see all tickets
+        } else if (
+            req.user.role === "AGENT" ||
+            req.user.role === "ADMIN"
+        ) {
+            // Agents and Admins can see all tickets
             filter = {};
 
         } else {
@@ -180,7 +176,6 @@ const getAllTickets = async (req, res) => {
         });
     }
 };
-
 
 // ==========================================
 // GET TICKET BY ID
