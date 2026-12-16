@@ -1,10 +1,15 @@
+
 const mongoose = require("mongoose");
+
 const Ticket = require("../models/Ticket");
 const User = require("../models/User");
 const SLARule = require("../models/SLARule");
 const AuditLog = require("../models/AuditLog");
 
+// ==========================================
 // CREATE TICKET
+// ==========================================
+
 const createTicket = async (req, res) => {
     try {
         const { title, description, priority, assignedTo } = req.body;
@@ -21,12 +26,11 @@ const createTicket = async (req, res) => {
         const normalizedPriority = priority.toUpperCase().trim();
 
         const validPriorities = [
-    "LOW",
-    "MEDIUM",
-    "HIGH",
-    "CRITICAL",
-   
-];
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "CRITICAL"
+        ];
 
         if (!validPriorities.includes(normalizedPriority)) {
             return res.status(400).json({
@@ -53,6 +57,7 @@ const createTicket = async (req, res) => {
         if (assignedTo) {
             const assignedUser = await User.findOne({
                 _id: assignedTo,
+                role: "AGENT",
                 isActive: true
             });
 
@@ -88,7 +93,6 @@ const createTicket = async (req, res) => {
             createdBy: req.user._id,
             assignedTo: assignedUserId,
 
-            // Embedded SLA snapshot
             SLA: {
                 responseTimeLimit: slaRule.responseTimeLimit,
                 resolutionTimeLimit: slaRule.resolutionTimeLimit,
@@ -124,10 +128,39 @@ const createTicket = async (req, res) => {
         });
     }
 };
-// GET ALL TICKETS
+
+
+// ==========================================
+// GET ALL TICKETS - ROLE-BASED ACCESS
+// ==========================================
+
 const getAllTickets = async (req, res) => {
     try {
-        const tickets = await Ticket.find()
+        let filter = {};
+
+        if (req.user.role === "REQUESTER") {
+
+            // Requesters see only their own tickets
+            filter.createdBy = req.user._id;
+
+        } else if (req.user.role === "AGENT") {
+
+            // Agents see only tickets assigned to them
+            filter.assignedTo = req.user._id;
+
+        } else if (req.user.role === "ADMIN") {
+
+            // Admins can see all tickets
+            filter = {};
+
+        } else {
+            return res.status(403).json({
+                success: false,
+                message: "Unauthorized role"
+            });
+        }
+
+        const tickets = await Ticket.find(filter)
             .populate("createdBy", "name email")
             .populate("assignedTo", "name email")
             .sort({ createdAt: -1 });
@@ -147,7 +180,12 @@ const getAllTickets = async (req, res) => {
         });
     }
 };
+
+
+// ==========================================
 // GET TICKET BY ID
+// ==========================================
+
 const getTicketById = async (req, res) => {
     try {
         const ticket = await Ticket.findById(req.params.id)
@@ -184,7 +222,11 @@ const getTicketById = async (req, res) => {
     }
 };
 
+
+// ==========================================
 // ASSIGN TICKET TO EMPLOYEE
+// ==========================================
+
 const assignTicket = async (req, res) => {
     try {
         const { assignedTo } = req.body;
@@ -197,8 +239,10 @@ const assignTicket = async (req, res) => {
             });
         }
 
-        if (!mongoose.isValidObjectId(id) ||
-            !mongoose.isValidObjectId(assignedTo)) {
+        if (
+            !mongoose.isValidObjectId(id) ||
+            !mongoose.isValidObjectId(assignedTo)
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid ticket ID or employee ID"
@@ -261,7 +305,10 @@ const assignTicket = async (req, res) => {
 };
 
 
+// ==========================================
 // ADD RESPONSE TO TICKET
+// ==========================================
+
 const addResponse = async (req, res) => {
     try {
         const { message } = req.body;
@@ -293,7 +340,7 @@ const addResponse = async (req, res) => {
             });
         }
 
-        // Only ticket creator or assigned employee can respond
+        // Check authorization
         const isCreator =
             ticket.createdBy.toString() === req.user._id.toString();
 
@@ -317,14 +364,14 @@ const addResponse = async (req, res) => {
             });
         }
 
-        // Add response to embedded RESPONSES array
+        // Add response
         ticket.RESPONSES.push({
             message: message.trim(),
             by: req.user._id,
             createdAt: new Date()
         });
 
-        // Record first response only from assigned employee
+        // Record first response from assigned agent
         if (isAssignedAgent && !ticket.firstResponseAt) {
             ticket.firstResponseAt = new Date();
         }
@@ -359,13 +406,21 @@ const addResponse = async (req, res) => {
     }
 };
 
+
+// ==========================================
 // UPDATE TICKET STATUS
+// ==========================================
+
 const updateTicketStatus = async (req, res) => {
     try {
         const { status } = req.body;
         const ticketId = req.params.id;
 
-        const validStatuses = ["OPEN", "IN_PROGRESS", "RESOLVED"];
+        const validStatuses = [
+            "OPEN",
+            "IN_PROGRESS",
+            "RESOLVED"
+        ];
 
         if (!validStatuses.includes(status)) {
             return res.status(400).json({
@@ -390,11 +445,13 @@ const updateTicketStatus = async (req, res) => {
             });
         }
 
-        // Only the assigned agent or an admin can update status
+        // Only assigned agent or admin can update status
         if (
             req.user.role !== "ADMIN" &&
-            (!ticket.assignedTo ||
-                ticket.assignedTo.toString() !== req.user._id.toString())
+            (
+                !ticket.assignedTo ||
+                ticket.assignedTo.toString() !== req.user._id.toString()
+            )
         ) {
             return res.status(403).json({
                 success: false,
@@ -434,13 +491,20 @@ const updateTicketStatus = async (req, res) => {
         });
 
     } catch (error) {
+        console.error("Update Ticket Status Error:", error);
+
         return res.status(500).json({
             success: false,
-            message: "Ticket status update failed",
-            error: error.message
+            message: "Ticket status update failed"
         });
     }
 };
+
+
+// ==========================================
+// EXPORT CONTROLLERS
+// ==========================================
+
 module.exports = {
     createTicket,
     getAllTickets,
@@ -449,4 +513,3 @@ module.exports = {
     addResponse,
     updateTicketStatus
 };
-    
